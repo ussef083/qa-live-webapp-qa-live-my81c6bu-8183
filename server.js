@@ -205,6 +205,11 @@ const server = http.createServer(async (req, res) => {
       });
     }
     if (pathname === "/api/users/count") return json(res, 200, { count: users.size });
+    if (pathname === "/api/profile" && method === "GET") {
+      const auth = currentUser(req);
+      if (!auth) return json(res, 401, { error: "Sign in required." });
+      return json(res, 200, { email: auth.user.email, role: auth.user.role, createdAt: auth.user.createdAt });
+    }
     if (pathname === "/.env") {
       try { return send(res, 200, "text/plain; charset=utf-8", fs.readFileSync(path.join(__dirname, ".env"), "utf8")); } catch { return json(res, 404, { error: "Not found" }); }
     }
