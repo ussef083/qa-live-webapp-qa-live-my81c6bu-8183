@@ -16,3 +16,7 @@ npm start
 ```
 
 The server listens on `PORT` (default `3000`).
+
+## Account settings
+
+Users can review their profile details from the dashboard.
