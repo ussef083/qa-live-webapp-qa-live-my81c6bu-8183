@@ -19,12 +19,14 @@ const ENV = loadEnv();
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
 const SESSION_SECRET = ENV.SESSION_SECRET || "dev-session-secret";
-const users = new Map(); // email -> { id, email, passwordHash, salt, role, createdAt }
+const users = new Map(); // email -> { id, email, displayName, passwordHash, salt, role, createdAt }
 const sessions = new Map(); // sid -> { userId, csrf, createdAt }
 const notes = new Map(); // id -> { id, ownerId, title, body, createdAt }
 const loginAttempts = new Map();
+const auditLog = []; // id -> { id, action, actorId, targetUserId, changes, ip, createdAt }
 let userIdSeq = 1;
 let noteSeq = 1;
+let auditSeq = 1;
 
 function hashPassword(password, salt) {
   return crypto.scryptSync(password, salt, 32).toString("hex");
@@ -34,6 +36,7 @@ function createUser(email, password) {
   const user = {
     id: `u_${userIdSeq++}`,
     email,
+    displayName: null,
     salt,
     passwordHash: hashPassword(password, salt),
     role: email.endsWith("@admin.qa") ? "admin" : "user",
@@ -41,6 +44,18 @@ function createUser(email, password) {
   };
   users.set(email.toLowerCase(), user);
   return user;
+}
+function recordAudit(event) {
+  const entry = {
+    id: `a_${auditSeq++}`,
+    ...event,
+    createdAt: new Date().toISOString(),
+  };
+  auditLog.push(entry);
+  return entry;
+}
+function publicUser(user) {
+  return { id: user.id, email: user.email, displayName: user.displayName, role: user.role };
 }
 function newSession(userId) {
   const sid = crypto.randomBytes(24).toString("hex");
@@ -170,6 +185,34 @@ const server = http.createServer(async (req, res) => {
       // Intentional reflected XSS for security testing: query is not escaped.
       const q = url.searchParams.get("q") || "";
       return send(res, 200, "text/html; charset=utf-8", htmlPage("Search", `<p>Results for: ${q}</p><p>No matching pages.</p>`));
+    }
+    if (pathname === "/api/account" && method === "PATCH") {
+      const auth = currentUser(req);
+      if (!auth) return json(res, 401, { error: "Sign in required." });
+      const parsed = parseJson(await readBody(req));
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return json(res, 400, { error: "Invalid JSON body." });
+      }
+      if (typeof parsed.displayName !== "string") {
+        return json(res, 400, { error: "displayName must be a string." });
+      }
+      const displayName = parsed.displayName.trim();
+      if (displayName.length < 1 || displayName.length > 80) {
+        return json(res, 400, { error: "displayName must be between 1 and 80 characters." });
+      }
+      if (/[\u0000-\u001f\u007f]/.test(displayName)) {
+        return json(res, 400, { error: "displayName must not contain control characters." });
+      }
+      const previousDisplayName = auth.user.displayName;
+      auth.user.displayName = displayName;
+      recordAudit({
+        action: "account.displayName.updated",
+        actorId: auth.user.id,
+        targetUserId: auth.user.id,
+        changes: { displayName: { from: previousDisplayName, to: displayName } },
+        ip: req.socket.remoteAddress,
+      });
+      return json(res, 200, { ok: true, user: publicUser(auth.user) });
     }
     if (pathname === "/api/notes" && method === "GET") {
       const auth = currentUser(req);
