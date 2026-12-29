@@ -1,0 +1,14 @@
+{
+  "name": "qa-live-webapp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Production-like QA webapp with auth, sessions, notes CRUD and planted vulnerabilities for security testing",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node tests/smoke.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
